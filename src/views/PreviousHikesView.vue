@@ -1,8 +1,8 @@
 <script setup>
 import { useCollection } from 'vuefire'
-import { collection, getDocs, doc, deleteDoc, query, where } from 'firebase/firestore'
+import { collection, getDocs, doc, deleteDoc, query, where, orderBy } from 'firebase/firestore'
 import { db } from '@/firebase_conf'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { computed, ref, watch, nextTick } from 'vue'
 import PreviousHikesCard from '@/components/PreviousHikesCard.vue'
 import { useAuth } from '@/composables/useAuth'
@@ -12,6 +12,7 @@ const { user } = useAuth()
 const uid = computed(() => user.value?.uid)
 
 const route = useRoute()
+const router = useRouter()
 const scrollToId = computed(() => route.query.scrollTo)
 
 const paramsExist = computed(() => {
@@ -42,12 +43,13 @@ const endOfDay = computed(
 
 const hikesQuery = computed(() => {
   if (!paramsExist.value) {
-    return collection(db, 'users', uid.value, 'hikes')
+    return query(collection(db, 'users', uid.value, 'hikes'), orderBy('createdAt', 'desc'))
   } else {
     return query(
       collection(db, 'users', uid.value, 'hikes'),
       where('createdAt', '>=', startOfDay.value),
       where('createdAt', '<=', endOfDay.value),
+      orderBy('createdAt', 'desc'),
     )
   }
 })
@@ -63,52 +65,53 @@ async function handleDeleteHike(hikeId) {
   }
 }
 
-watch(
-  hikes,
-  async (newHikes) => {
-    if (!newHikes || newHikes.length === 0) {
-      hikesWithPhotos.value = []
-      return
-    }
+watch(hikes, async (newHikes) => {
+  if (paramsExist.value && (!newHikes || newHikes.length === 0)) {
+    router.replace({ name: 'not-found' })
+    return
+  }
 
-    const hikesData = await Promise.all(
-      newHikes.map(async (hike) => {
-        const hikeId = hike.id
+  if (!newHikes || newHikes.length === 0) {
+    hikesWithPhotos.value = []
+    return
+  }
 
-        try {
-          const photosSnapshot = await getDocs(
-            collection(db, 'users', uid.value, 'hikes', hikeId, 'photos'),
-          )
-          const photos = photosSnapshot.docs.map((doc) => doc.data())
+  const hikesData = await Promise.all(
+    newHikes.map(async (hike) => {
+      const hikeId = hike.id
 
-          return {
-            id: hikeId,
-            ...hike,
-            photos: photos,
-          }
-        } catch (error) {
-          console.error(`Error fetching photos for hike ${hikeId}:`, error)
-          return {
-            id: hikeId,
-            ...hike,
-            photos: [],
-          }
+      try {
+        const photosSnapshot = await getDocs(
+          collection(db, 'users', uid.value, 'hikes', hikeId, 'photos'),
+        )
+        const photos = photosSnapshot.docs.map((doc) => doc.data())
+
+        return {
+          id: hikeId,
+          ...hike,
+          photos: photos,
         }
-      }),
-    )
-    hikesWithPhotos.value = hikesData
-    
-    // Scroll to specific hike if scrollTo query param exists
-    if (scrollToId.value) {
-      await nextTick()
-      const element = document.getElementById(`hike-${scrollToId.value}`)
-      if (element) {
-        element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      } catch (error) {
+        console.error(`Error fetching photos for hike ${hikeId}:`, error)
+        return {
+          id: hikeId,
+          ...hike,
+          photos: [],
+        }
       }
+    }),
+  )
+  hikesWithPhotos.value = hikesData
+
+  // Scroll to specific hike if scrollTo query param exists
+  if (scrollToId.value) {
+    await nextTick()
+    const element = document.getElementById(`hike-${scrollToId.value}`)
+    if (element) {
+      element.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
-  },
-  { immediate: true },
-)
+  }
+})
 </script>
 
 <template>
