@@ -27,5 +27,6 @@ console.log(props.src)
 
 .avatar-img {
   border-radius: 50%;
+  box-shadow: 0 4px 12px var(--bulma-text-50);
 }
 </style>
